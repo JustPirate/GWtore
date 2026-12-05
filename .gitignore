@@ -1,0 +1,21 @@
+# Build artifacts
+/target/
+/build/
+dist/
+*.o
+*.so
+
+# Dependencies
+node_modules/
+
+# Packaged wallpapers & local test caches
+*.gwp
+*.zip
+.cache/
+
+# Editor / OS files
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
