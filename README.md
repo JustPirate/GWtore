@@ -34,18 +34,58 @@ Unlike traditional animated wallpaper tools or standalone game launchers, **the 
 - **Built for Web Creators:** Creators build 2D/WebGL experiences using familiar **HTML, CSS, JavaScript, and HTML5 Canvas** without bundling heavy game engines into every wallpaper.
 - **Zero-Cost Open Marketplace:** Packages are hosted on **GitHub Releases** and indexed through a lightweight curated registry with SHA-256 verification.
 
-> **Current Stage:** Specification Locked (`v0.2`) — Ready for Phase 1 implementation (Wayland `wlr-layer-shell` + WebKitGTK prototype with a reference Flappy Bird wallpaper). See [`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md) for the complete technical design.
+> **Current Stage:** The CLI Store can browse, preview, install, and update curated games. Creators can submit validated GitHub releases for review, and registry changes are checked in CI. Interactive compositor/input validation and additional compositor adapters remain open; see [`TODO.md`](TODO.md).
+
+## Run the runtime foundation
+
+Requires Rust/Cargo, a Wayland session with `XDG_RUNTIME_DIR` set, and development libraries visible to `pkg-config`: GTK 3, `gtk-layer-shell-0`, and `webkit2gtk-4.1`.
+
+```sh
+cargo run --bin gwtored
+# In another terminal:
+cargo run --bin gwtorectl -- status
+cargo run --bin gwtorectl -- play
+# Play using Space / click; ESC returns to Ambient.
+cargo run --bin gwtorectl -- toggle
+cargo run --bin gwtorectl -- ambient
+```
+
+The daemon listens on `$XDG_RUNTIME_DIR/gwtore.sock`. In Ambient, only the small Play affordance captures pointer input; the rest of the desktop remains click-through. Starting play requests focus, and focus loss returns gameplay to Ambient. Press Ctrl+C in the daemon terminal to stop it.
+
+### Run an HTML game project
+
+```sh
+gwtorectl init ./my-wallpaper org.example.my-wallpaper
+gwtorectl init ./my-dom-game org.example.my-dom-game --template dom
+gwtorectl init ./my-webgl-wallpaper org.example.my-webgl --template webgl
+gwtorectl validate ./my-wallpaper
+# Stop any running gwtored first, then launch the project on the wallpaper:
+gwtorectl dev ./my-wallpaper
+```
+
+The project manifest selects the HTML entry file and wallpaper ID. `dev` runs the project in the same isolated WebKit runtime and stops when you press Ctrl+C; restart it after editing files. The runtime supports local inline code, bundled data requests, Canvas/WebGL, and local game assets while blocking remote network access.
+
+### Package and install a game
+
+```sh
+gwtorectl pack ./my-wallpaper
+# The pack command prints the SHA-256 digest. Supply it when installing:
+gwtorectl install ./org.example.my-wallpaper-0.1.0.gwp --sha256 SHA256_FROM_PACK_OUTPUT
+gwtorectl use org.example.my-wallpaper
+gwtored
+```
+
+`pack` writes a `.gwp` ZIP beside the project by default. Install extracts into a staging directory, checks the package and manifest, then commits it under `$XDG_DATA_HOME/gwtore/wallpapers/`. `use` selects an installed game for the next daemon start. Stop `gwtored` before installing, selecting, or removing packages. Remove a game with `gwtorectl remove org.example.my-wallpaper`; removing the selected game returns the next daemon start to the built-in Flappy wallpaper. See [`docs/PACKAGES.md`](docs/PACKAGES.md) for package limits and details.
 
 ---
 
-## Planned Features
+## Build sequence
 
-- **Low Idle Footprint:** Throttled ambient frame rates (e.g., 24–30 FPS) and automatic render pausing when covered by fullscreen or opaque tiled windows.
-- **Two Ways to Play:** Launch gameplay via an on-wallpaper Play control or via CLI/IPC (`gwtorectl toggle`) for tiling WM keybinds and Waybar/AGS widgets.
-- **Audio Etiquette:** Muted in Ambient mode by default; active audio only during gameplay (with global mute/volume control).
-- **Multi-Monitor Support:** Dedicated background layer per monitor, with at most one active playable monitor at a time.
-- **Customizable Wallpapers:** Creators can declare user-tunable settings (speed, theme, timeouts) directly in `manifest.json`.
-- **Native Store & CLI:** Lightweight native **GTK4** wallpaper browser paired with the **`gwtorectl`** CLI.
+1. **HTML game engine:** Run ordinary manifest-backed HTML games as wallpapers; input and compatibility validation remains open.
+2. **Packages — implemented:** Safe `.gwp` packing, installation, selection, and removal, with Canvas, DOM, and WebGL starter templates.
+3. **Store — CLI implemented:** Browse, preview, download, and install catalog games; submit validated GitHub releases for registry review. A native desktop Store UI is not included.
+
+The runtime foundation already includes CLI controls, the `window.Wallpaper` SDK, per-game origins and storage, ambient audio muting, click-through Play controls, and Hyprland occlusion handling. Progress and remaining validation are tracked in [`TODO.md`](TODO.md).
 
 ---
 
@@ -54,19 +94,12 @@ Unlike traditional animated wallpaper tools or standalone game launchers, **the 
 Every wallpaper is managed by a deterministic lifecycle state machine inside the `gwtore` daemon:
 
 ```text
-                  [Click Play / `gwtorectl toggle`]
-   ┌─────────┐ ─────────────────────────────────────► ┌───────────┐
-   │ AMBIENT │                                        │  PLAYING  │
-   └─────────┘ ◄───────────────────────────────────── └───────────┘
-        ▲        [App switch / Focus loss / `ESC`]          │
-        │                                                   │ [Player loses]
-        │         [Timeout expires OR Focus lost]           ▼
-        └──────────────────────────────────────────── ┌───────────┐
-                                                      │ GAME_OVER │
-                                                      └───────────┘
-                                                            │
-                                          [Click Retry / Key]
-                                                            └──► PLAYING
+ AMBIENT ── pointer enters Play ──► READY ── click / CLI ──► PLAYING
+    ▲                                 │                         │
+    └──────── pointer leaves ─────────┘                         ├─ focus loss ─► PAUSED ─► AMBIENT
+                                                                └─ collision ─► GAME_OVER
+                                                                                   ├─ 6s timeout ─► AMBIENT
+                                                                                   └─ retry ──────► PLAYING
 ```
 
 | State | Visual & Audio Behaviour | Input Capture | Resource Profile |
@@ -99,9 +132,9 @@ The core runtime is decoupled from Hyprland so future Wayland compositors (Sway,
 ┌──────────▼──────────────────────┐    ┌────────────▼───────────────┐
 │   Compositor Adapter Layer      │    │   Embedded Web Runtime     │
 │  • Wayland wlr-layer-shell      │    │  • Sandboxed WebKitGTK     │
-│  • Hyprland IPC focus/occlusion │    │  • `wallpaper://` URI      │
+│  • Hyprland / Sway IPC           │    │  • `wallpaper://` URI      │
 │  • `wl_keyboard::leave` fallback│    │  • `window.Wallpaper` SDK  │
-│  • Future: Sway / KDE / GNOME   │    │  • FPS / Mute Controllers  │
+│  • Future: River / KDE / GNOME  │    │  • FPS / Mute Controllers  │
 └─────────────────────────────────┘    └────────────────────────────┘
 ```
 
@@ -112,7 +145,7 @@ The core runtime is decoupled from Hyprland so future Wayland compositors (Sway,
 | **Core Daemon & CLI** | **Rust** (`gwtored`, `gwtorectl`) | Low memory overhead, safe concurrency, fast startup |
 | **Wayland Layer Surface** | **`gtk-layer-shell`** | Places surfaces on `ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND` with dynamic keyboard interactivity |
 | **Embedded Web Engine** | **WebKitGTK (`webkit2gtk-4.1`)** | Process-isolated `WebKitWebProcess`, native Wayland rendering, custom URI schemes (to be benchmarked in Phase 1) |
-| **Store Desktop UI** | **GTK4** | Lightweight native Linux catalogue browser & settings UI |
+| **Store Desktop UI** | Future | Current Store browse/install workflow is in `gwtorectl` |
 | **Wallpaper Content** | **HTML5 Canvas / WebGL / JS / CSS** | Accessible web technologies; 2D-first focus |
 
 ---
@@ -131,9 +164,9 @@ flappy-desktop.gwp
 └── assets/                # Local sprites, audio, fonts, shaders
 ```
 
-### `window.Wallpaper` SDK (Design Preview)
+### `window.Wallpaper` SDK (v1.0)
 
-The runtime injects a versioned `window.Wallpaper` bridge so games react cleanly to desktop state without touching OS or Wayland internals:
+The runtime injects the versioned `window.Wallpaper` bridge at document start so games react to desktop state without touching OS or Wayland internals:
 
 ```js
 window.Wallpaper.onStateChange((nextState) => {
@@ -144,9 +177,18 @@ window.Wallpaper.onStateChange((nextState) => {
   }
 });
 
+window.Wallpaper.onVisibilityChange((visible) => {
+  if (!visible) pauseAmbientSimulation();
+});
+
+await window.Wallpaper.storage.set("best-score", currentScore);
+const bestScore = await window.Wallpaper.storage.get("best-score");
+
 // When the player loses:
-window.Wallpaper.reportGameOver({ score: currentScore, highScore });
+window.Wallpaper.reportGameOver({ score: currentScore, highScore: bestScore });
 ```
+
+The bridge also exposes `requestPlay()`, `returnToAmbient()`, `config`, `onConfigChange()`, `muted`, and `onMuteChange()`. Storage is persistent JSON scoped to the wallpaper origin and capped at 1 MiB. See [`docs/WALLPAPER_SDK.md`](docs/WALLPAPER_SDK.md) for the API contract and current prototype limits.
 
 <details>
 <summary><strong>Example <code>manifest.json</code></strong></summary>
@@ -210,7 +252,7 @@ window.Wallpaper.reportGameOver({ score: currentScore, highScore });
 Downloaded wallpapers are treated as **untrusted code** from day one:
 
 - **Custom Origin Isolation:** Served over a read-only `wallpaper://<wallpaper-id>/` URI scheme (never `file://`).
-- **Strict Content Security Policy (CSP):** `default-src 'self' wallpaper:; connect-src 'none'; object-src 'none';` — external network calls and remote script loading are blocked by default.
+- **Network-isolated Content Security Policy (CSP):** Games can use inline code and local asset/data requests; remote network calls, frames, and objects are blocked by default.
 - **No Host Filesystem Access:** Web processes cannot browse `$HOME`, read environment variables, or spawn shell commands.
 - **Scoped Persistence:** `window.Wallpaper.storage` exposes only a size-capped per-wallpaper store.
 - **Verified Packages:** `.gwp` archives are validated against path traversal / zip bombs and verified with SHA-256 checksums before installation.
@@ -224,23 +266,32 @@ Downloaded wallpapers are treated as **untrusted code** from day one:
 ```text
 Creator GitHub Repo (.gwp Release + SHA-256)
         │
-        ▼ (PR + automated CI validation)
+        ▼ (creator submits the repo/release URL through the Store)
+Store validates package → registry review
+        │
+        ▼ (automated CI validation)
 Central Curated Registry (catalog.json)
         │
-        ▼ (Fetched by GTK4 Store / gwtorectl)
-User Desktop (Downloads from GitHub Releases → Verifies SHA-256 → Installs)
+        ▼
+Store browse / preview / download
+        │
+        ▼ (Verifies SHA-256 → Installs)
+User Desktop
 ```
+
+Creators package their GitHub-hosted HTML game as a `.gwp` release, then run `gwtorectl store submit <repository-or-release-url>` to validate the package and open a review issue. Players browse and download approved games through `gwtorectl store`; the curated catalog is checked automatically when changed.
 
 ---
 
 ## Roadmap
 
 - [x] **Phase 0 — Architecture & Specification:** State machine, SDK contract, package schema, security model, and stack selection ([`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md)).
-- [ ] **Phase 1 — Core Runtime Spike:** Rust + `gtk-layer-shell` + `webkit2gtk-4.1` daemon, CLI toggle, focus-loss auto-pause, RAM/CPU/GPU benchmarks, and Flappy Bird reference wallpaper.
-- [ ] **Phase 2 — Runtime Hardening & SDK:** Finalized `window.Wallpaper` v1.0 bridge, `wallpaper://` scheme + CSP sandbox, occlusion throttling, multi-monitor management.
-- [ ] **Phase 3 — Packaging & Creator CLI:** `gwtorectl` creator tools (`init`, `dev`, `validate`, `pack`) and starter templates.
-- [ ] **Phase 4 — Store & GitHub Registry:** Central `catalog.json` validator + lightweight native GTK4 store browser.
-- [ ] **Phase 5 — Compositor Expansion:** Verification and adapters for Sway, River, KDE Plasma Wayland, and GNOME.
+- [ ] **Phase 1 — Core Runtime Spike:** Runtime, CLI, and Flappy Bird foundation are implemented; remaining input/focus and hardware measurements are tracked in [`TODO.md`](TODO.md).
+- [x] **Phase 2 — Runtime Hardening & SDK:** `window.Wallpaper` v1.0 bridge, `wallpaper://` scheme + CSP sandbox, occlusion throttling, and multi-monitor surface management implemented. Hardware validation remains in [`TODO.md`](TODO.md).
+- [ ] **Phase 3 — General HTML Game Runtime:** Run manifest-backed HTML/CSS/JavaScript games on the wallpaper, with creator `init`, `validate`, and `dev` workflows; broader compatibility validation is in progress.
+- [x] **Phase 4 — Packages & Creator Publishing:** Pack, install, select, and remove validated `.gwp` games with safe extraction, checksums, and Canvas/DOM/WebGL templates.
+- [x] **Phase 5 — Store & GitHub Registry (CLI):** Browse, preview, download, and install games; accept creator GitHub repo/release submissions and validate registry updates in CI.
+- [ ] **Phase 6 — Compositor Expansion:** Sway adapter implemented; River, KDE Plasma Wayland, and GNOME adapters and physical validation remain.
 
 ---
 
@@ -248,8 +299,17 @@ User Desktop (Downloads from GitHub Releases → Verifies SHA-256 → Installs)
 
 ```text
 .
+├── src/
+│   ├── bin/               # gwtored daemon and gwtorectl CLI
+│   ├── daemon.rs          # GTK layer surface, WebKit host, and Unix socket IPC
+│   └── state.rs           # Ambient/Ready/Playing/Paused/Game Over state machine
+├── wallpapers/
+│   └── flappy/            # Canvas 2D Phase 1 reference wallpaper
 ├── docs/
 │   └── PROJECT_SPEC.md    # Detailed product & technical architecture specification
+├── TODO.md                # Tracked implementation checklist
+├── Cargo.toml             # Rust package and binaries
+├── Cargo.lock             # Resolved Rust dependencies
 ├── .gitignore
 ├── LICENSE                # MIT License
 └── README.md

@@ -1,0 +1,41 @@
+name: Store submission
+description: Submit a validated gwtore wallpaper for registry review
+title: "[Store submission] "
+labels: ["store-submission"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before submitting, install `gwtorectl` and run
+        `gwtorectl store submit <GitHub repository or release URL>`.
+        The command validates the release package and opens a review issue.
+  - type: input
+    id: repository
+    attributes:
+      label: GitHub repository
+      description: Public source repository for the wallpaper.
+      placeholder: https://github.com/owner/repository
+    validations:
+      required: true
+  - type: input
+    id: package
+    attributes:
+      label: GitHub release package URL
+      description: Direct URL to the .gwp asset.
+      placeholder: https://github.com/owner/repository/releases/download/v1.0.0/game.gwp
+    validations:
+      required: true
+  - type: input
+    id: sha256
+    attributes:
+      label: SHA-256
+      description: Digest printed by `gwtorectl store submit`.
+    validations:
+      required: true
+  - type: textarea
+    id: review-notes
+    attributes:
+      label: Review notes
+      description: Include any details reviewers should know about gameplay, permissions, or testing.
+    validations:
+      required: false

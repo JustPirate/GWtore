@@ -1,8 +1,8 @@
 # gwtore — Detailed Project Specification & Architecture
 
-**Status:** Locked v0.2 — Ready for Phase 1 Implementation  
+**Status:** Phase 5 CLI Store and registry workflow implemented; manual runtime validation and compositor expansion remain
 **Target Platform:** Linux (Wayland / Hyprland first, compositor-agnostic core)  
-**Primary Runtime Stack:** Rust + `gtk-layer-shell` + WebKitGTK (`webkit2gtk-4.1` for Phase 1 spike)  
+**Primary Runtime Stack:** Rust + `gtk-layer-shell` + WebKitGTK (`webkit2gtk-4.1`)
 **License:** MIT  
 **Primary Focus:** Lightweight, interactive, playable gaming wallpapers  
 
@@ -84,9 +84,9 @@ To prevent tight coupling to Hyprland or a single web engine, `gwtore` is divide
 ┌──────────▼──────────────────────┐    ┌────────────▼───────────────┐
 │   Compositor Adapter Layer      │    │   Embedded Web Runtime     │
 │  • Wayland wlr-layer-shell      │    │  • Sandboxed WebView       │
-│  • Hyprland IPC (optional hook) │    │  • `wallpaper://` scheme   │
+│  • Hyprland / Sway IPC          │    │  • `wallpaper://` scheme   │
 │  • Focus / Occlusion Signals    │    │  • `window.Wallpaper` SDK  │
-│  • Future: KDE / GNOME / X11    │    │  • FPS / Audio Controls    │
+│  • Future: River / KDE / GNOME  │    │  • FPS / Audio Controls    │
 └─────────────────────────────────┘    └────────────────────────────┘
 ```
 
@@ -104,7 +104,9 @@ To prevent tight coupling to Hyprland or a single web engine, `gwtore` is divide
 - **Keyboard interactivity switching:**
   - `NONE` during `AMBIENT`.
   - `ON_DEMAND` (or `EXCLUSIVE` while active if required by compositor focus rules) during `PLAYING` and `GAME_OVER`.
-- **Hyprland IPC integration (optional enhancement):** Listens to Hyprland's event socket (`$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock`) for `activewindow`, `workspace`, and `fullscreen` events to detect occlusion and window switching cleanly, with Wayland `wl_keyboard::leave` as a compositor-agnostic fallback.
+- **Hyprland IPC integration:** Listens to Hyprland's event socket (`$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock`) for focus, workspace, fullscreen, and window events to detect occlusion and window switching.
+- **Sway IPC integration:** Subscribes to workspace, window, and output events with `swaymsg`, queries output and tree geometry for focus/occlusion updates, and uses the same GTK layer-shell surfaces.
+- **Generic Wayland fallback:** Other layer-shell compositors retain GTK keyboard-focus handling; dedicated focus/occlusion adapters remain future work.
 
 ### 3.3 Embedded Web Runtime
 Runs wallpapers in a single shared embedded browser engine rather than spawning independent heavy browser instances per wallpaper.
@@ -240,10 +242,10 @@ Because wallpapers execute third-party JavaScript, every installed wallpaper is 
 
 1. **Process & Origin Isolation:**
    - Served via a custom read-only scheme (e.g., `wallpaper://<wallpaper-id>/index.html`) rather than `file://`, preventing cross-wallpaper data leaks or local file probing.
-   - Strict Content Security Policy (`CSP`) enforced by the runtime:
-     - `default-src 'self' wallpaper:;`
-     - `connect-src 'none';` (network disabled by default).
-     - `object-src 'none';`
+   - Content Security Policy (`CSP`) enforced by the runtime:
+     - Local inline HTML game code, same-origin assets/data, workers, and bundled WebAssembly are allowed.
+     - `connect-src 'self' wallpaper:;` (remote network disabled by default).
+     - `object-src 'none'; frame-src 'none';`
 2. **Filesystem & System Sandboxing:**
    - Web process has zero arbitrary access to `$HOME`, environment variables, or shell execution.
    - `window.Wallpaper.storage` is sandboxed to a size-capped JSON store keyed per wallpaper ID (e.g., max 1 MB).
@@ -264,14 +266,19 @@ To eliminate server hosting costs while preserving a cohesive store UX, **Option
 Creator Repo (GitHub)
   └── Publishes Release (flappy-desktop-v1.0.0.gwp + SHA-256)
          │
-         ▼ (PR / automated validation action)
+         ▼ (creator submits its URL in the gwtore Store)
+Store validates package and submits a registry entry for review
+         │
+         ▼ (automated validation action)
 Central Registry Repo (github.com/<org>/gwtore-registry)
   └── catalog.json (metadata, tags, version, download URL, sha256, preview URL)
          │
          ▼ (Fetched & cached locally by gwtore Store UI / CLI)
 User Desktop (gwtore App / CLI)
-  └── Downloads .gwp directly from GitHub Releases → Verifies SHA-256 → Installs
+  └── Store browses catalog → Downloads .gwp → Verifies SHA-256 → Installs
 ```
+
+The Store has two creator-facing actions: users browse, preview, and download games; creators submit their own GitHub-hosted HTML games for the catalog. A creator packages the game as a `.gwp`, publishes it as a GitHub Release, then submits the repository or release URL from the Store. The Store validates the package and routes it through registry review before it appears for everyone to install. GitHub remains the package host; the Store is the place users discover, install, and submit games.
 
 ### Why Option B Works Well
 - **Zero backend cost:** Static `catalog.json` served via GitHub Raw / Pages / CDN.
@@ -282,7 +289,7 @@ User Desktop (gwtore App / CLI)
 
 ## 8. Phased Implementation Roadmap
 
-### Phase 1 — Core Runtime Validation Spike (Current Priority)
+### Phase 1 — Core Runtime Validation Spike (Foundation Implemented)
 **Goal:** Prove that an HTML5 game can run smoothly as a Hyprland background wallpaper with low idle resource usage and clean state switching.
 - Build a minimal Wayland `layer-shell` host + embedded WebView prototype.
 - Implement the 5-state loop (`AMBIENT` $\to$ `PLAYING` $\to$ `GAME_OVER` $\to$ `AMBIENT`) plus CLI/IPC trigger and focus-loss auto-pause.
@@ -294,16 +301,25 @@ User Desktop (gwtore App / CLI)
 - Add multi-monitor surface management, audio muting policy, and occlusion detection.
 - Add strict CSP + custom URI scheme sandboxing + per-wallpaper storage.
 
-### Phase 3 — Packaging & Creator CLI (`v0.3`)
-- Implement `gwtore-cli` (`init`, `dev`, `validate`, `pack`, `install`, `remove`).
-- Create 2–3 starter templates (Canvas 2D arcade, puzzle/interactive, WebGL shader+game) and documentation.
+### Phase 3 — General HTML Game Runtime (`v0.3`, Foundation Implemented)
+- Load arbitrary manifest-backed HTML/CSS/JavaScript games through the wallpaper runtime, with a distinct origin and storage scope for each game.
+- Add creator workflows to scaffold a game, validate its manifest, and launch it on the desktop wallpaper for development.
+- Verify representative DOM and Canvas games, input/state transitions, and failure recovery on Hyprland.
+- Document supported APIs, sandbox limits, and debugging behavior.
 
-### Phase 4 — Store Client & GitHub Registry (`v0.4`)
-- Launch the central `gwtore-registry` schema and GitHub Action validator.
-- Build a lightweight desktop browser / TUI or GTK4 store UI to search, preview, install, configure, and update wallpapers.
+### Phase 4 — Packages & Creator Publishing (`v0.4`, Implemented)
+- Provide `gwtorectl pack`, `install`, `use`, and `remove` for `.gwp` archives, plus `init --template canvas|dom|webgl` starter projects.
+- Validate manifests, safely extract through a staging directory, enforce archive/file/content limits, and compare supplied SHA-256 checksums before extraction.
+- Support atomic package replacement through the Store update command.
 
-### Phase 5 — Ecosystem & Platform Expansion (`v0.5+`)
-- Add compositor adapters/testing for Sway, River, KDE Plasma Wayland, and GNOME (where supported via extensions/layer protocols).
+### Phase 5 — Store Client & GitHub Registry (`v0.5`, CLI Implemented)
+- Maintain the curated `registry/catalog.json` and validate catalog entries and package digests in GitHub Actions.
+- Provide CLI browsing, search, preview, download, install, and update commands.
+- Accept GitHub repository, release-page, or direct `.gwp` asset submissions; validate the package and open a registry-review issue.
+- A native desktop Store UI remains future work.
+
+### Phase 6 — Ecosystem & Platform Expansion (`v0.6+`, Sway Support Implemented)
+- Add and test compositor adapters for River, KDE Plasma Wayland, and GNOME (where supported via layer protocols).
 - Refine resource limits, high-score persistence, and community submission tooling.
 
 ---
@@ -323,7 +339,7 @@ All core initial product and technical decisions are now locked for Phase 1:
 5. **Project Name & License:**
    - **`gwtore`** licensed under the **MIT License** (see `LICENSE`).
 
-### Remaining Runtime Details to Validate in Phase 1
-- Exact occlusion detection heuristics across multi-monitor Hyprland layouts.
-- Optimal default Ambient FPS cap (e.g., 24 FPS vs. 30 FPS) and DMA-BUF hardware acceleration flags across GPU drivers.
-- Whether a "sticky play" override flag is helpful for floating/transparent terminal setups.
+### Remaining Phase 1 Validation
+- Confirm play-region click-through, keyboard capture, and focus loss behavior across supported Hyprland setups.
+- Measure cold startup, active frame rate, and GPU use on more than one hardware configuration.
+- Verify monitor placement and hotplug with a second physical display.

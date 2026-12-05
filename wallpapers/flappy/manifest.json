@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "com.example.flappy-desktop",
+  "name": "Flappy Desktop",
+  "version": "1.0.0",
+  "description": "A twilight sky wallpaper that becomes a game on demand.",
+  "entry": "index.html",
+  "runtime": {
+    "min_api_version": "1.0",
+    "renderer": "canvas2d",
+    "ambient_fps": 8,
+    "play_fps": 30
+  },
+  "permissions": {
+    "audio": false,
+    "local_storage": true,
+    "network": false
+  }
+}

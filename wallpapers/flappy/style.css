@@ -1,0 +1,10 @@
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+body { background: #7bd5e9; color: #f4fbff; font: 500 14px/1.4 system-ui, sans-serif; }
+canvas { display: block; width: 100%; height: 100%; }
+#hint { position: fixed; left: 24px; bottom: 20px; padding: 9px 13px; border: 1px solid #ffffff45; border-radius: 999px; background: #102d45f2; color: #fff; font-weight: 600; }
+body.playing #hint, body.paused #hint, body.game-over #hint { display: none; }
+button { margin: 0 3px; padding: 3px 10px; border: 1px solid #ffffffa0; border-radius: 999px; background: #f4c95d; color: #172d3a; font: 700 12px system-ui, sans-serif; cursor: pointer; }
+button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+body.ready button { background: #ffe28a; }
+kbd, code { font: 600 12px ui-monospace, monospace; color: #fff; }
