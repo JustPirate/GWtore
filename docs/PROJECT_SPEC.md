@@ -1,7 +1,9 @@
 # gwtore — Detailed Project Specification & Architecture
 
-**Status:** Draft v0.1 (Pre-Prototype)  
+**Status:** Locked v0.2 — Ready for Phase 1 Implementation  
 **Target Platform:** Linux (Wayland / Hyprland first, compositor-agnostic core)  
+**Primary Runtime Stack:** Rust + `gtk-layer-shell` + WebKitGTK (`webkit2gtk-4.1` for Phase 1 spike)  
+**License:** MIT  
 **Primary Focus:** Lightweight, interactive, playable gaming wallpapers  
 
 ---
@@ -33,7 +35,7 @@ Every gaming wallpaper is governed by a strict lifecycle state machine managed b
 | **READY** | Subtle Play affordance visible (e.g., hover/empty-workspace indicator) | Pointer hover/click on Play button only (or IPC/keybind trigger) | Same as Ambient |
 | **PLAYING** | Full game loop active; game audio enabled (respecting global mute/volume) | Keyboard & pointer captured on layer surface (`ON_DEMAND` / active focus) | Full target FPS (up to monitor refresh / 60 FPS) |
 | **PAUSED** | Transitional state on focus loss; brief pause or immediate transition to Ambient | Released immediately | Drops back to Ambient throttling |
-| **GAME_OVER** | Displays score / retry option for a configurable timeout (e.g., 5–10s) | Captures Retry/Exit while still focused | Drops to Ambient after timeout or focus loss |
+| **GAME_OVER** | Displays score / retry option for a configurable timeout (e.g., 5–10s), then cleanly returns to Ambient (wallpapers may optionally show a subtle high-score badge in Ambient) | Captures Retry/Exit while still focused | Drops to Ambient after timeout or focus loss |
 
 ### 2.2 State Transitions
 
@@ -116,7 +118,7 @@ Before committing to a final engine, **Phase 1** will benchmark memory, CPU/GPU 
 | **CEF / Chromium Embedded / Electron** | Best JS/WebGL compatibility and DevTools | Very heavy idle RAM (150–300+ MB) and larger binary/runtime overhead; conflicts with lightweight goal |
 | **Custom Minimal JS + Canvas Engine (e.g., QuickJS + Skia/SDL3)** | Extremely low RAM (~15–30 MB) | Drops standard HTML/CSS layout and browser DevTools, hurting creator accessibility |
 
-**Initial Recommendation:** Prototype with **WebKitGTK + `gtk-layer-shell` (or `gtk4-layer-shell` + `webkitgtk-6.0`)** first, measure real idle/active footprint on Hyprland, and validate Nvidia/AMD/Intel Wayland rendering.
+**Selected Phase 1 Stack:** **Rust + `gtk-layer-shell` + `webkit2gtk-4.1`** (native packages already available on the target Linux/Hyprland environment, matching `cargo`/`rustc`), benchmarking idle/active RAM, CPU/GPU usage, FPS throttling, and occlusion behavior before finalizing the long-term runtime.
 
 ---
 
@@ -306,19 +308,22 @@ User Desktop (gwtore App / CLI)
 
 ---
 
-## 9. Open Decisions Pending User Confirmation
+## 9. Confirmed Architectural Decisions
 
-These decisions are tracked here and should be finalized before Phase 2/3 implementation:
+All core initial product and technical decisions are now locked for Phase 1:
 
-1. **Implementation Language & Runtime Stack for Phase 1:**
-   - e.g., Rust (`gtk4` / `gtk` + `gtk-layer-shell` + `webkit2gtk`) vs. C/C++ vs. another stack.
-2. **Game-Over Idle Behavior (Section 12A):**
-   - Should a small score/retry indicator persist in Ambient mode after timeout, or reset cleanly to pure Ambient?
-3. **Store UI Form Factor (Section 12D):**
-   - Lightweight native GTK4/Libadwaita app, TUI/CLI-first, or embedded web UI?
-4. **GitHub Distribution Model (Section 12C):**
-   - Confirm Option B (GitHub Releases + curated `catalog.json` registry) vs. direct repo discovery.
-5. **Occlusion & Auto-Pause Strictness:**
-   - Pause gameplay immediately on any window focus change, or allow an explicit "sticky play" option?
-6. **Project Name & License:**
-   - Confirm working name (`gwtore`) and open-source license (e.g., MIT / GPL-3.0 / Apache-2.0).
+1. **Implementation Language & Runtime Stack (Phase 1):**
+   - **Rust** daemon/host using **`gtk-layer-shell`** + **WebKitGTK (`webkit2gtk-4.1`)** (with benchmarking for RAM/CPU/GPU and occlusion throttling).
+2. **Game-Over Idle Behavior:**
+   - Clean return to **Ambient** after the game-over timeout; wallpapers may optionally display a subtle, unobtrusive high-score badge in Ambient mode.
+3. **GitHub Distribution Model:**
+   - **Option B:** GitHub Releases host `.gwp` packages + a central curated `catalog.json` registry repository with SHA-256 verification.
+4. **Store & Control Form Factor:**
+   - Lightweight native **GTK4** desktop browser paired with the **`gwtorectl`** CLI for keybinds, Waybar/AGS widgets, and scripting.
+5. **Project Name & License:**
+   - **`gwtore`** licensed under the **MIT License** (see `LICENSE`).
+
+### Remaining Runtime Details to Validate in Phase 1
+- Exact occlusion detection heuristics across multi-monitor Hyprland layouts.
+- Optimal default Ambient FPS cap (e.g., 24 FPS vs. 30 FPS) and DMA-BUF hardware acceleration flags across GPU drivers.
+- Whether a "sticky play" override flag is helpful for floating/transparent terminal setups.

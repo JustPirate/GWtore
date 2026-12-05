@@ -17,5 +17,6 @@
 
 ## Project Status
 
-**Stage:** Initial Architecture & Specification (Pre-Prototype)  
-**Next Milestone:** Phase 1 — Wayland `wlr-layer-shell` + Embedded Web Runtime Validation Spike (Flappy Bird prototype).
+**Stage:** Specification Locked (v0.2) — Ready for Phase 1 Implementation  
+**Stack:** Rust + `gtk-layer-shell` + WebKitGTK (`webkit2gtk-4.1`), GTK4 store UI + `gwtorectl` CLI, MIT License  
+**Next Milestone:** Phase 1 — Wayland `wlr-layer-shell` + WebKitGTK prototype with a playable Flappy Bird wallpaper.
