@@ -51,6 +51,7 @@
 - [x] Add package update/replacement flow for installed games.
 - [x] Build the Store creator submission flow: submit a GitHub repo or `.gwp` release URL, validate it, and route it for registry review.
 - [x] Add the curated registry and its automated validation workflow.
+- [x] Add a native GTK desktop Store for browsing, details, install/update, and creator submissions.
 
 ## Phase 6: compositor expansion
 

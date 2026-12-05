@@ -13,6 +13,10 @@ path = "src/bin/gwtored.rs"
 name = "gwtorectl"
 path = "src/bin/gwtorectl.rs"
 
+[[bin]]
+name = "gwtore-store"
+path = "src/bin/gwtore-store.rs"
+
 [dependencies]
 gtk = "0.18"
 gtk-layer-shell = { version = "0.8.2", features = ["v0_6"] }

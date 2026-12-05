@@ -4,8 +4,6 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::Command;
 
-#[path = "gwtorectl/store.rs"]
-mod store;
 #[path = "gwtorectl/templates.rs"]
 mod templates;
 
@@ -27,7 +25,7 @@ fn main() {
         }
         "use" if rest.len() == 1 => use_package(&rest[0]),
         "remove" if rest.len() == 1 => remove_package(&rest[0]),
-        "store" => store::run_command(&rest),
+        "store" => gwtore::store::run_command(&rest),
         "dev" if rest.len() == 1 => run_dev(&rest[0]),
         _ => usage(),
     };
@@ -118,22 +116,7 @@ fn remove_package(id: &str) -> Result<String, String> {
 }
 
 fn ensure_runtime_stopped() -> Result<(), String> {
-    let path = gwtore::daemon::socket_path()?;
-    match UnixStream::connect(&path) {
-        Ok(_) => Err("stop gwtored before changing installed wallpapers".to_string()),
-        Err(error)
-            if matches!(
-                error.kind(),
-                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
-            ) =>
-        {
-            Ok(())
-        }
-        Err(error) => Err(format!(
-            "check whether gwtored is running at {}: {error}",
-            path.display()
-        )),
-    }
+    gwtore::daemon::ensure_stopped()
 }
 
 fn init_project_command(args: &[String]) -> Result<String, String> {

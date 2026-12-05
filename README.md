@@ -34,7 +34,7 @@ Unlike traditional animated wallpaper tools or standalone game launchers, **the 
 - **Built for Web Creators:** Creators build 2D/WebGL experiences using familiar **HTML, CSS, JavaScript, and HTML5 Canvas** without bundling heavy game engines into every wallpaper.
 - **Zero-Cost Open Marketplace:** Packages are hosted on **GitHub Releases** and indexed through a lightweight curated registry with SHA-256 verification.
 
-> **Current Stage:** The CLI Store can browse, preview, install, and update curated games. Creators can submit validated GitHub releases for review, and registry changes are checked in CI. Interactive compositor/input validation and additional compositor adapters remain open; see [`TODO.md`](TODO.md).
+> **Current Stage:** The native Store can browse, preview, install, and update curated games. Creators can submit validated GitHub releases for review, and registry changes are checked in CI. Interactive compositor/input validation and additional compositor adapters remain open; see [`TODO.md`](TODO.md).
 
 ## Run the runtime foundation
 
@@ -77,13 +77,21 @@ gwtored
 
 `pack` writes a `.gwp` ZIP beside the project by default. Install extracts into a staging directory, checks the package and manifest, then commits it under `$XDG_DATA_HOME/gwtore/wallpapers/`. `use` selects an installed game for the next daemon start. Stop `gwtored` before installing, selecting, or removing packages. Remove a game with `gwtorectl remove org.example.my-wallpaper`; removing the selected game returns the next daemon start to the built-in Flappy wallpaper. See [`docs/PACKAGES.md`](docs/PACKAGES.md) for package limits and details.
 
+### Open the Store
+
+```sh
+cargo run --bin gwtore-store
+```
+
+The GTK desktop Store uses the curated catalog, shows package details and install/update state, and submits GitHub releases for registry review. Set `GWTore_CATALOG_URL` to an HTTPS catalog URL or a local catalog file to use a different registry.
+
 ---
 
 ## Build sequence
 
 1. **HTML game engine:** Run ordinary manifest-backed HTML games as wallpapers; input and compatibility validation remains open.
 2. **Packages — implemented:** Safe `.gwp` packing, installation, selection, and removal, with Canvas, DOM, and WebGL starter templates.
-3. **Store — CLI implemented:** Browse, preview, download, and install catalog games; submit validated GitHub releases for registry review. A native desktop Store UI is not included.
+3. **Store — implemented:** Browse, preview, install, and update catalog games in the native GTK desktop Store or CLI; submit validated GitHub releases for registry review.
 
 The runtime foundation already includes CLI controls, the `window.Wallpaper` SDK, per-game origins and storage, ambient audio muting, click-through Play controls, and Hyprland occlusion handling. Progress and remaining validation are tracked in [`TODO.md`](TODO.md).
 
@@ -118,7 +126,7 @@ The core runtime is decoupled from Hyprland so future Wayland compositors (Sway,
 
 ```text
 ┌───────────────────────────────────────────────────────────────────┐
-│                   GTK4 Store UI  /  gwtorectl CLI                 │
+│                   GTK3 Store UI  /  gwtorectl CLI                 │
 │     (Browse Catalogue, Install/Update, Settings, WM Keybinds)     │
 └───────────────────────────────┬───────────────────────────────────┘
                                 │ Local IPC (Unix Socket)
@@ -145,7 +153,7 @@ The core runtime is decoupled from Hyprland so future Wayland compositors (Sway,
 | **Core Daemon & CLI** | **Rust** (`gwtored`, `gwtorectl`) | Low memory overhead, safe concurrency, fast startup |
 | **Wayland Layer Surface** | **`gtk-layer-shell`** | Places surfaces on `ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND` with dynamic keyboard interactivity |
 | **Embedded Web Engine** | **WebKitGTK (`webkit2gtk-4.1`)** | Process-isolated `WebKitWebProcess`, native Wayland rendering, custom URI schemes (to be benchmarked in Phase 1) |
-| **Store Desktop UI** | Future | Current Store browse/install workflow is in `gwtorectl` |
+| **Store Desktop UI** | GTK 3 | Native browse, details, install/update, and creator submission |
 | **Wallpaper Content** | **HTML5 Canvas / WebGL / JS / CSS** | Accessible web technologies; 2D-first focus |
 
 ---

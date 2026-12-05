@@ -26,12 +26,101 @@ struct CatalogEntry {
     source_url: Option<String>,
 }
 
+#[derive(Clone, Debug)]
+pub struct StoreGame {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub description: String,
+    pub tags: Vec<String>,
+    pub sha256: String,
+    pub preview_url: Option<String>,
+    pub source_url: Option<String>,
+    pub installed_version: Option<String>,
+}
+
+impl StoreGame {
+    pub fn status(&self) -> &'static str {
+        match self.installed_version.as_deref() {
+            Some(version) if version == self.version => "installed",
+            Some(_) => "update available",
+            None => "available",
+        }
+    }
+}
+
+pub fn default_catalog_source() -> String {
+    std::env::var("GWTore_CATALOG_URL").unwrap_or_else(|_| DEFAULT_CATALOG_URL.to_string())
+}
+
+pub fn catalog_games(source: &str) -> Result<Vec<StoreGame>, String> {
+    load_catalog(source)?
+        .into_iter()
+        .map(|entry| {
+            let installed = crate::archive::installed_manifest(&entry.id)?;
+            Ok(StoreGame {
+                id: entry.id,
+                name: entry.name,
+                version: entry.version,
+                description: entry.description,
+                tags: entry.tags,
+                sha256: entry.sha256,
+                preview_url: entry.preview_url,
+                source_url: entry.source_url,
+                installed_version: installed.map(|manifest| manifest.version),
+            })
+        })
+        .collect()
+}
+
+pub fn matches_query(game: &StoreGame, query: &str) -> bool {
+    matches_fields(&game.id, &game.name, &game.description, &game.tags, query)
+}
+
+fn matches_fields(id: &str, name: &str, description: &str, tags: &[String], query: &str) -> bool {
+    let query = query.trim().to_ascii_lowercase();
+    query.is_empty()
+        || name.to_ascii_lowercase().contains(&query)
+        || id.to_ascii_lowercase().contains(&query)
+        || description.to_ascii_lowercase().contains(&query)
+        || tags
+            .iter()
+            .any(|tag| tag.to_ascii_lowercase().contains(&query))
+}
+
+pub fn install_catalog_game(source: &str, id: &str) -> Result<String, String> {
+    install_game(source, id, false)
+}
+
+pub fn update_catalog_game(source: &str, id: &str) -> Result<String, String> {
+    install_game(source, id, true)
+}
+
+pub fn open_preview(source: &str, id: &str) -> Result<String, String> {
+    preview_game(source, id)
+}
+
+pub fn open_source(source: &str, id: &str) -> Result<String, String> {
+    let entry = find_game(source, id)?;
+    let url = entry
+        .source_url
+        .ok_or_else(|| format!("{} has no source URL in the catalog", entry.name))?;
+    Command::new("xdg-open")
+        .arg(&url)
+        .spawn()
+        .map_err(|error| format!("open source with xdg-open: {error}"))?;
+    Ok(format!("opened {} source: {url}", entry.name))
+}
+
+pub fn submit_release(source_url: &str) -> Result<String, String> {
+    submit_game(source_url)
+}
+
 pub fn run_command(args: &[String]) -> Result<String, String> {
     let Some(action) = args.first().map(String::as_str) else {
         return Err(store_usage());
     };
-    let mut catalog_source =
-        std::env::var("GWTore_CATALOG_URL").unwrap_or_else(|_| DEFAULT_CATALOG_URL.to_string());
+    let mut catalog_source = default_catalog_source();
     let mut positional = Vec::new();
     let mut index = 1;
     while index < args.len() {
@@ -88,13 +177,13 @@ fn search_games(source: &str, query: &str) -> Result<String, String> {
     let matches: Vec<_> = entries
         .into_iter()
         .filter(|entry| {
-            entry.name.to_ascii_lowercase().contains(&query)
-                || entry.id.to_ascii_lowercase().contains(&query)
-                || entry.description.to_ascii_lowercase().contains(&query)
-                || entry
-                    .tags
-                    .iter()
-                    .any(|tag| tag.to_ascii_lowercase().contains(&query))
+            matches_fields(
+                &entry.id,
+                &entry.name,
+                &entry.description,
+                &entry.tags,
+                &query,
+            )
         })
         .collect();
     if matches.is_empty() {
@@ -106,7 +195,7 @@ fn search_games(source: &str, query: &str) -> Result<String, String> {
 
 fn show_game(source: &str, id: &str) -> Result<String, String> {
     let entry = find_game(source, id)?;
-    let installed = gwtore::archive::installed_manifest(id)?;
+    let installed = crate::archive::installed_manifest(id)?;
     let mut lines = vec![
         format!("{} ({})", entry.name, entry.id),
         format!("Version: {}", entry.version),
@@ -148,9 +237,9 @@ fn preview_game(source: &str, id: &str) -> Result<String, String> {
 }
 
 fn install_game(source: &str, id: &str, update: bool) -> Result<String, String> {
-    super::ensure_runtime_stopped()?;
+    crate::daemon::ensure_stopped()?;
     let entry = find_game(source, id)?;
-    let installed = gwtore::archive::installed_manifest(id)?;
+    let installed = crate::archive::installed_manifest(id)?;
     match (update, installed.as_ref()) {
         (false, Some(current)) => {
             return Err(if current.version == entry.version {
@@ -177,9 +266,9 @@ fn install_game(source: &str, id: &str, update: bool) -> Result<String, String> 
         download_package(&entry.download_url, &package_path)?;
         validate_catalog_package(&entry, &package_path)?;
         let report = if update {
-            gwtore::archive::update_package(&package_path, Some(&entry.sha256))?
+            crate::archive::update_package(&package_path, Some(&entry.sha256))?
         } else {
-            gwtore::archive::install_package(&package_path, Some(&entry.sha256))?
+            crate::archive::install_package(&package_path, Some(&entry.sha256))?
         };
         Ok(format!(
             "{} {} {} at {}\nRun `gwtorectl use {}` to select it for the next daemon start.",
@@ -200,7 +289,7 @@ fn submit_game(source_url: &str) -> Result<String, String> {
     let package_path = temporary.join("submission.gwp");
     let validated = (|| {
         download_package(&package_url, &package_path)?;
-        gwtore::archive::validate_package(&package_path, None)
+        crate::archive::validate_package(&package_path, None)
     })();
     let cleanup = fs::remove_dir_all(&temporary)
         .map_err(|error| format!("remove submission validation directory: {error}"));
@@ -366,7 +455,7 @@ fn find_release_package(owner: &str, repo: &str, release: &str) -> Result<String
 }
 
 fn validate_catalog_package(entry: &CatalogEntry, path: &Path) -> Result<(), String> {
-    let report = gwtore::archive::validate_package(path, Some(&entry.sha256))?;
+    let report = crate::archive::validate_package(path, Some(&entry.sha256))?;
     if report.manifest.id != entry.id
         || report.manifest.name != entry.name
         || report.manifest.version != entry.version
@@ -414,7 +503,7 @@ fn format_entries(entries: &[CatalogEntry]) -> Result<String, String> {
     let mut lines = Vec::with_capacity(entries.len() + 1);
     lines.push(format!("Store games ({}):", entries.len()));
     for entry in entries {
-        let installed = gwtore::archive::installed_manifest(&entry.id)?;
+        let installed = crate::archive::installed_manifest(&entry.id)?;
         lines.push(format!(
             "{}  {}  {}  [{}]",
             entry.id,
@@ -427,7 +516,7 @@ fn format_entries(entries: &[CatalogEntry]) -> Result<String, String> {
 }
 
 fn installed_status(
-    installed: Option<&gwtore::package::Manifest>,
+    installed: Option<&crate::package::Manifest>,
     catalog_version: &str,
 ) -> &'static str {
     match installed {
@@ -540,14 +629,14 @@ fn parse_entry(value: &Value, index: usize) -> Result<CatalogEntry, String> {
             .ok_or_else(|| format!("catalog wallpaper {index}.{name} must be a non-empty string"))
     };
     let id = field("id")?.to_string();
-    gwtore::package::validate_id(&id)
+    crate::package::validate_id(&id)
         .map_err(|error| format!("catalog wallpaper {index} has invalid ID: {error}"))?;
     let name = field("name")?.to_string();
     if name.len() > 100 {
         return Err(format!("catalog wallpaper {index}.name exceeds 100 bytes"));
     }
     let version = field("version")?.to_string();
-    gwtore::package::validate_version(&version)
+    crate::package::validate_version(&version)
         .map_err(|error| format!("catalog wallpaper {index} has invalid version: {error}"))?;
     let description = value
         .get("description")
@@ -701,7 +790,21 @@ fn download_package(url: &str, destination: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{resolve_github_package, valid_github_segment};
+    use super::{matches_query, resolve_github_package, valid_github_segment, StoreGame};
+
+    fn game() -> StoreGame {
+        StoreGame {
+            id: "org.example.daybreak".into(),
+            name: "Daybreak Courier".into(),
+            version: "1.2.0".into(),
+            description: "A quiet delivery game".into(),
+            tags: vec!["canvas".into(), "relaxing".into()],
+            sha256: "a".repeat(64),
+            preview_url: None,
+            source_url: None,
+            installed_version: None,
+        }
+    }
 
     #[test]
     fn validates_github_repository_segments() {
@@ -726,5 +829,25 @@ mod tests {
             "https://github.com/owner/game/releases/download/v1/game.zip"
         )
         .is_err());
+    }
+
+    #[test]
+    fn store_search_matches_name_id_description_and_tags() {
+        let game = game();
+        for query in ["daybreak", "org.example", "delivery", "CANVAS"] {
+            assert!(matches_query(&game, query), "query {query} should match");
+        }
+        assert!(!matches_query(&game, "not-listed"));
+        assert!(matches_query(&game, "  "));
+    }
+
+    #[test]
+    fn store_status_distinguishes_installed_and_update_available() {
+        let mut game = game();
+        assert_eq!(game.status(), "available");
+        game.installed_version = Some("1.2.0".into());
+        assert_eq!(game.status(), "installed");
+        game.installed_version = Some("1.0.0".into());
+        assert_eq!(game.status(), "update available");
     }
 }

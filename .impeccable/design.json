@@ -1,0 +1,211 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-06T00:03:32+05:30",
+  "title": "Design System: gwtore Store",
+  "extensions": {
+    "colorMeta": {
+      "utility-red": {
+        "role": "primary",
+        "displayName": "Utility Red",
+        "canonical": "#E60012"
+      },
+      "utility-red-hover": {
+        "role": "primary",
+        "displayName": "Utility Red Hover",
+        "canonical": "#C90010"
+      },
+      "state-red": {
+        "role": "primary",
+        "displayName": "State Red",
+        "canonical": "#C4000E"
+      },
+      "selection-wash": {
+        "role": "neutral",
+        "displayName": "Selection Wash",
+        "canonical": "#FCE9E9"
+      },
+      "window-gray": {
+        "role": "neutral",
+        "displayName": "Window Gray",
+        "canonical": "#F2F2F2"
+      },
+      "sidebar-gray": {
+        "role": "neutral",
+        "displayName": "Sidebar Gray",
+        "canonical": "#E9E9E9"
+      },
+      "index-heading-gray": {
+        "role": "neutral",
+        "displayName": "Index Heading Gray",
+        "canonical": "#E8E8E8"
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#FFFFFF"
+      },
+      "row-hover-gray": {
+        "role": "neutral",
+        "displayName": "Row Hover Gray",
+        "canonical": "#F4F4F4"
+      },
+      "control-hover-gray": {
+        "role": "neutral",
+        "displayName": "Control Hover Gray",
+        "canonical": "#E5E5E5"
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#111111"
+      },
+      "heading-ink": {
+        "role": "neutral",
+        "displayName": "Heading Ink",
+        "canonical": "#222222"
+      },
+      "secondary-ink": {
+        "role": "neutral",
+        "displayName": "Secondary Ink",
+        "canonical": "#333333"
+      },
+      "muted-ink": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "canonical": "#555555"
+      },
+      "control-border": {
+        "role": "neutral",
+        "displayName": "Control Border",
+        "canonical": "#B8B8B8"
+      },
+      "divider": {
+        "role": "neutral",
+        "displayName": "Divider",
+        "canonical": "#D6D6D6"
+      },
+      "index-divider": {
+        "role": "neutral",
+        "displayName": "Index Divider",
+        "canonical": "#C8C8C8"
+      },
+      "row-divider": {
+        "role": "neutral",
+        "displayName": "Row Divider",
+        "canonical": "#E0E0E0"
+      }
+    },
+    "typographyMeta": {
+      "page-title": {
+        "displayName": "Page Title",
+        "purpose": "The only role using the bundled variable Roboto Condensed face, registered with Fontconfig."
+      },
+      "checksum": {
+        "displayName": "Checksum",
+        "purpose": "Selectable SHA-256 text; the only role using Noto Sans Mono."
+      }
+    }
+  },
+  "components": [
+    {
+      "name": "Page Title",
+      "kind": "custom",
+      "refersTo": "page-title",
+      "description": "24px bold heading; uses the bundled Roboto Condensed face, with Noto Sans and Sans fallbacks.",
+      "html": "<div class=\"ds-page-title\">Browse releases</div>",
+      "css": ".ds-page-title { color: #111111; font-family: \"Roboto Condensed\", \"Noto Sans\", \"Sans\"; font-size: 24px; font-weight: bold; }"
+    },
+    {
+      "name": "Primary Action",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Filled GTK action used for primary submission and install actions.",
+      "html": "<button class=\"ds-primary\">Submit a release</button>",
+      "css": ".ds-primary { background: #E60012; color: #FFFFFF; border: 1px solid #E60012; border-radius: 2px; padding: 8px 12px; font-family: \"Noto Sans\", \"Sans\"; font-weight: bold; } .ds-primary:hover { background: #C90010; } .ds-primary:focus { background: #E60012; color: #FFFFFF; border-color: #E60012; }"
+    },
+    {
+      "name": "Secondary Action",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "White outlined GTK action for refresh and secondary operations.",
+      "html": "<button class=\"ds-secondary\">Refresh</button>",
+      "css": ".ds-secondary { background: #FFFFFF; color: #111111; border: 1px solid #B8B8B8; border-radius: 2px; padding: 7px 10px; font-family: \"Noto Sans\", \"Sans\"; } .ds-secondary:hover { background: #E5E5E5; } .ds-secondary:focus { background: #FFFFFF; color: #111111; border-color: #E60012; }"
+    },
+    {
+      "name": "Navigation Item",
+      "kind": "nav",
+      "refersTo": "button-nav",
+      "description": "Compact native navigation button; selected item uses the red active treatment.",
+      "html": "<nav><button class=\"ds-nav ds-nav-active\">Browse</button><button class=\"ds-nav\">Installed</button></nav>",
+      "css": ".ds-nav { display: block; width: 100%; background: transparent; color: #111111; border: 1px solid transparent; border-radius: 2px; padding: 8px 10px; text-align: left; font-family: \"Noto Sans\", \"Sans\"; } .ds-nav:hover { background: #E5E5E5; } .ds-nav:focus { border-color: #E60012; } .ds-nav-active { background: #E60012; border-color: #E60012; color: #FFFFFF; }"
+    },
+    {
+      "name": "Search Entry",
+      "kind": "input",
+      "refersTo": "entry",
+      "description": "White GTK entry used for catalog search and GitHub URL input.",
+      "html": "<input class=\"ds-entry\" placeholder=\"Search title, description, or tag\">",
+      "css": ".ds-entry { background: #FFFFFF; color: #111111; border: 1px solid #B8B8B8; border-radius: 2px; padding: 8px; font-family: \"Noto Sans\", \"Sans\"; } .ds-entry:focus { border-color: #E60012; }"
+    },
+    {
+      "name": "Empty Release Index",
+      "kind": "custom",
+      "refersTo": "release-index",
+      "description": "White bordered GTK index; its empty state shrink-wraps while the populated list reserves expansion.",
+      "html": "<section class=\"ds-release-index\"><header class=\"ds-index-heading\">RELEASE INDEX</header><div class=\"ds-empty\"><strong>No published releases yet</strong><div class=\"ds-empty-copy\">The curated catalog is empty. Submit a GitHub release for review to add a game.</div><button class=\"ds-primary\">Submit a release</button></div></section>",
+      "css": ".ds-release-index { background: #FFFFFF; border: 1px solid #B8B8B8; color: #111111; font-family: \"Noto Sans\", \"Sans\"; } .ds-index-heading { background: #E8E8E8; border-bottom: 1px solid #C8C8C8; color: #222222; font-size: 11px; font-weight: bold; padding: 8px 10px; } .ds-empty { display: flex; flex-direction: column; align-items: center; gap: 9px; padding: 32px 20px; text-align: center; } .ds-empty strong { font-size: 16px; font-weight: bold; } .ds-empty-copy { color: #555555; } .ds-primary { background: #E60012; color: #FFFFFF; border: 1px solid #E60012; border-radius: 2px; padding: 8px 12px; font-family: \"Noto Sans\", \"Sans\"; font-weight: bold; }"
+    },
+    {
+      "name": "Release Index Row",
+      "kind": "custom",
+      "refersTo": "release-index",
+      "description": "Selectable release row; identity expands while version and state metadata align to the right. Labels are illustrative, not catalog data.",
+      "html": "<div class=\"ds-release-row\"><div><strong>Game title</strong><br><small>package-id</small></div><div class=\"ds-facts\"><span>Version</span><br><small>Status</small></div></div>",
+      "css": ".ds-release-row { display: flex; justify-content: space-between; gap: 12px; background: #FFFFFF; color: #111111; border-bottom: 1px solid #E0E0E0; padding: 9px 10px; font-family: \"Noto Sans\", \"Sans\"; } .ds-release-row:hover { background: #F4F4F4; } .ds-release-row.ds-selected { background: #FCE9E9; border: 1px solid #E60012; } .ds-facts { text-align: right; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Japanese High-density Release Index",
+    "overview": "The Store is a native GTK 3 utility for scanning real package state, not a promotional storefront. Its white-and-ink surfaces, restrained utility red, gray dividers, compact sans typography, and close-set native controls make release identity and availability easy to compare.\n\nObserved in the finished GTK surface: a persistent navigation rail, expanding browse work area, and details pane; a bordered release index that shrink-wraps its empty state and expands when populated; and a truthful empty-catalog state. The bundled variable Roboto Condensed face is registered with Fontconfig and used only for the page title. Durable guidance: keep package facts and actions legible, preserve GTK control behavior, and use red sparingly for selection, focus, primary actions, and state labels. Only the checksum uses a monospace face; package facts do not use a tabular-numeral feature.",
+    "keyCharacteristics": [
+      "Compact, information-led native desktop UI.",
+      "White and gray planes, ink text, fine dividers, and utility red.",
+      "Release identity, version, and install status remain grouped for scanning.",
+      "Empty index content shrink-wraps; populated release rows reserve expansion for identity.",
+      "GTK widgets and their native interaction model are the implementation, not a web or mobile component system."
+    ],
+    "rules": [
+      {
+        "name": "The Utility-Red Rule",
+        "body": "Red is an emphasis color, not a surface fill for ordinary content; retain it for the evidenced selected, focused, primary-action, and state-label treatments.",
+        "section": "colors"
+      },
+      {
+        "name": "The Role-Specific Type Rule",
+        "body": "Reserve Roboto Condensed for the page title, Noto Sans for body and controls, and Noto Sans Mono for checksums; do not infer tabular numerals from monospace.",
+        "section": "typography"
+      },
+      {
+        "name": "The Content-Fit Rule",
+        "body": "Let an empty catalog index fit its content; expand the bordered index and reserve row space when releases exist.",
+        "section": "layout"
+      },
+      {
+        "name": "The Native Controls Rule",
+        "body": "Extend the GTK widgets already used; do not document or introduce browser-only states, mobile navigation, or web component behavior as part of this system.",
+        "section": "components"
+      }
+    ],
+    "dos": [
+      "Do keep actual release availability and install state explicit; preserve the truthful empty catalog presentation.",
+      "Do use the extracted gray-and-ink palette and reserve utility red for the observed emphasis roles.",
+      "Do keep release facts grouped and scannable in the index and details pane.",
+      "Do retain GTK-native controls and selection behavior."
+    ],
+    "donts": [
+      "Don't imply a game is published or available when the catalog contains no published entries.",
+      "Don't replace the release index with promotional tiles that hide version or install state.",
+      "Don't infer tabular numerals from the checksum's monospace face or add unimplemented motion and state treatments."
+    ]
+  }
+}

@@ -29,6 +29,25 @@ pub fn socket_path() -> Result<PathBuf, String> {
     Ok(PathBuf::from(runtime_dir).join("gwtore.sock"))
 }
 
+pub fn ensure_stopped() -> Result<(), String> {
+    let path = socket_path()?;
+    match UnixStream::connect(&path) {
+        Ok(_) => Err("stop gwtored before changing installed wallpapers".to_string()),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            ) =>
+        {
+            Ok(())
+        }
+        Err(error) => Err(format!(
+            "check whether gwtored is running at {}: {error}",
+            path.display()
+        )),
+    }
+}
+
 pub fn run(path: &Path) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("create socket directory: {e}"))?;
