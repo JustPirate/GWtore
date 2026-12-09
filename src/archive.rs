@@ -417,6 +417,13 @@ pub fn activate_installed(id: &str) -> Result<Manifest, String> {
     Ok(source.manifest)
 }
 
+pub fn activate_builtin() -> Result<Manifest, String> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("wallpapers/flappy");
+    let source = package::validate_project(&root)?;
+    clear_active_id()?;
+    Ok(source.manifest)
+}
+
 pub fn remove_installed(id: &str) -> Result<Manifest, String> {
     package::validate_id(id)?;
     let root = installed_packages_root()?.join(id);

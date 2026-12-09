@@ -15,7 +15,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use webkit2gtk::{
     NavigationPolicyDecisionExt, PolicyDecisionExt, SettingsExt, URIRequestExt,
     UserContentInjectedFrames, UserContentManagerExt, UserScript, UserScriptInjectionTime,
@@ -46,6 +46,148 @@ pub fn ensure_stopped() -> Result<(), String> {
             path.display()
         )),
     }
+}
+
+pub fn apply_installed_wallpaper(id: &str) -> Result<String, String> {
+    apply_wallpaper_selection(Some(id))
+}
+
+pub fn apply_builtin_wallpaper() -> Result<String, String> {
+    apply_wallpaper_selection(None)
+}
+
+fn apply_wallpaper_selection(id: Option<&str>) -> Result<String, String> {
+    let path = socket_path()?;
+    let mut restart = false;
+    let request = id
+        .map(|id| format!("switch {id}"))
+        .unwrap_or_else(|| "switch-builtin".to_string());
+    match UnixStream::connect(&path) {
+        Ok(mut stream) => {
+            writeln!(stream, "{request}")
+                .map_err(|error| format!("send wallpaper switch request to gwtored: {error}"))?;
+            let mut response = String::new();
+            BufReader::new(stream)
+                .read_line(&mut response)
+                .map_err(|error| format!("read wallpaper switch response: {error}"))?;
+            let response = response.trim();
+            if let Some(error) = response.strip_prefix("error:") {
+                return Err(error.trim().to_string());
+            }
+            if !response.starts_with("selected ") {
+                return Err(format!("unexpected wallpaper switch response: {response}"));
+            }
+            restart = true;
+        }
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            ) =>
+        {
+            match id {
+                Some(id) => {
+                    crate::archive::activate_installed(id)?;
+                }
+                None => {
+                    crate::archive::activate_builtin()?;
+                }
+            }
+        }
+        Err(error) => {
+            return Err(format!(
+                "check whether gwtored is running at {}: {error}",
+                path.display()
+            ))
+        }
+    }
+
+    if restart {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            match UnixStream::connect(&path) {
+                Ok(_) => std::thread::sleep(Duration::from_millis(50)),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                    ) =>
+                {
+                    break
+                }
+                Err(error) => {
+                    return Err(format!(
+                        "wait for gwtored to stop at {}: {error}",
+                        path.display()
+                    ))
+                }
+            }
+        }
+        if UnixStream::connect(&path).is_ok() {
+            return Err("gwtored did not stop after the wallpaper switch request".into());
+        }
+    }
+
+    start_runtime()?;
+    Ok(match id {
+        Some(id) => format!("Wallpaper selected and runtime started for {id}."),
+        None => "Built-in Flappy wallpaper selected and runtime started.".into(),
+    })
+}
+
+fn start_runtime() -> Result<(), String> {
+    let path = socket_path()?;
+    let current_exe =
+        std::env::current_exe().map_err(|error| format!("locate Gwtore executable: {error}"))?;
+    let bundled_daemon = current_exe
+        .parent()
+        .map(|parent| parent.join("gwtored"))
+        .filter(|candidate| candidate.is_file());
+    let mut command = if let Some(daemon) = bundled_daemon {
+        Command::new(daemon)
+    } else {
+        let mut command = Command::new("cargo");
+        command.args(["run", "--locked", "--bin", "gwtored"]);
+        command.current_dir(env!("CARGO_MANIFEST_DIR"));
+        command
+    };
+    let mut child = command
+        .env_remove("GWTore_WALLPAPER_DIR")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| format!("start gwtored: {error}"))?;
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        match UnixStream::connect(&path) {
+            Ok(_) => return Ok(()),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                ) =>
+            {
+                if let Some(status) = child
+                    .try_wait()
+                    .map_err(|error| format!("check gwtored startup: {error}"))?
+                {
+                    return Err(format!("gwtored exited during startup with {status}"));
+                }
+            }
+            Err(error) => {
+                return Err(format!(
+                    "wait for gwtored to start at {}: {error}",
+                    path.display()
+                ))
+            }
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Err("timed out waiting for gwtored to start".into())
 }
 
 pub fn run(path: &Path) -> Result<(), String> {
@@ -125,6 +267,7 @@ pub fn run(path: &Path) -> Result<(), String> {
         };
         let app_weak = glib::WeakRef::new();
         app_weak.set(Some(app));
+        let quit_app = app_weak.clone();
         let factory = SurfaceFactory {
             app: app_weak,
             context,
@@ -158,10 +301,19 @@ pub fn run(path: &Path) -> Result<(), String> {
                 match ipc_listener.accept() {
                     Ok((stream, _)) => {
                         let previous = ipc_handle.state.borrow().state();
-                        if let Err(error) =
-                            handle_client(stream, &mut ipc_handle.state.borrow_mut())
-                        {
-                            eprintln!("gwtored: {error}");
+                        let should_quit =
+                            match handle_client(stream, &mut ipc_handle.state.borrow_mut()) {
+                                Ok(should_quit) => should_quit,
+                                Err(error) => {
+                                    eprintln!("gwtored: {error}");
+                                    false
+                                }
+                            };
+                        if should_quit {
+                            if let Some(app) = quit_app.upgrade() {
+                                app.quit();
+                            }
+                            break;
                         }
                         let current = ipc_handle.state.borrow().state();
                         if current == RuntimeState::Playing && previous != RuntimeState::Playing {
@@ -1518,26 +1670,49 @@ fn set_pointer_region(
     }
 }
 
-fn handle_client(stream: UnixStream, machine: &mut StateMachine) -> Result<(), String> {
+fn handle_client(stream: UnixStream, machine: &mut StateMachine) -> Result<bool, String> {
     let mut reader = BufReader::new(stream);
     let mut request = String::new();
     reader
         .read_line(&mut request)
         .map_err(|e| format!("read request: {e}"))?;
-    let response = match request.trim() {
-        "status" => format!("{}\n", machine.state()),
-        "play" => format!("{}\n", machine.play()),
-        "ready" => format!("{}\n", machine.ready()),
-        "ambient" => format!("{}\n", machine.ambient()),
-        "toggle" => format!("{}\n", machine.toggle()),
-        "game-over" => format!("{}\n", machine.game_over()),
-        "retry" => format!("{}\n", machine.play()),
-        other => format!("error: unknown command '{other}'\n"),
+    let request = request.trim();
+    let (response, should_quit) = if let Some(id) = request.strip_prefix("switch ") {
+        match crate::archive::activate_installed(id) {
+            Ok(manifest) => (
+                format!("selected {} {}\n", manifest.name, manifest.version),
+                true,
+            ),
+            Err(error) => (format!("error: {error}\n"), false),
+        }
+    } else if request == "switch-builtin" {
+        match crate::archive::activate_builtin() {
+            Ok(manifest) => (
+                format!("selected {} {}\n", manifest.name, manifest.version),
+                true,
+            ),
+            Err(error) => (format!("error: {error}\n"), false),
+        }
+    } else {
+        (
+            match request {
+                "status" => format!("{}\n", machine.state()),
+                "play" => format!("{}\n", machine.play()),
+                "ready" => format!("{}\n", machine.ready()),
+                "ambient" => format!("{}\n", machine.ambient()),
+                "toggle" => format!("{}\n", machine.toggle()),
+                "game-over" => format!("{}\n", machine.game_over()),
+                "retry" => format!("{}\n", machine.play()),
+                other => format!("error: unknown command '{other}'\n"),
+            },
+            false,
+        )
     };
     reader
         .get_mut()
         .write_all(response.as_bytes())
-        .map_err(|e| format!("write response: {e}"))
+        .map_err(|e| format!("write response: {e}"))?;
+    Ok(should_quit)
 }
 
 #[cfg(test)]

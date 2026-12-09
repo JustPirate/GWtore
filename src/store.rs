@@ -37,6 +37,7 @@ pub struct StoreGame {
     pub preview_url: Option<String>,
     pub source_url: Option<String>,
     pub installed_version: Option<String>,
+    pub built_in: bool,
 }
 
 impl StoreGame {
@@ -68,9 +69,27 @@ pub fn catalog_games(source: &str) -> Result<Vec<StoreGame>, String> {
                 preview_url: entry.preview_url,
                 source_url: entry.source_url,
                 installed_version: installed.map(|manifest| manifest.version),
+                built_in: false,
             })
         })
         .collect()
+}
+
+pub fn built_in_game() -> Result<StoreGame, String> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("wallpapers/flappy");
+    let source = crate::package::validate_project(&path)?;
+    Ok(StoreGame {
+        id: source.manifest.id,
+        name: source.manifest.name,
+        version: source.manifest.version.clone(),
+        description: "The bundled Flappy Bird wallpaper game.".into(),
+        tags: vec!["built-in".into(), "arcade".into()],
+        sha256: String::new(),
+        preview_url: None,
+        source_url: None,
+        installed_version: Some(source.manifest.version),
+        built_in: true,
+    })
 }
 
 pub fn matches_query(game: &StoreGame, query: &str) -> bool {
@@ -790,7 +809,9 @@ fn download_package(url: &str, destination: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{matches_query, resolve_github_package, valid_github_segment, StoreGame};
+    use super::{
+        built_in_game, matches_query, resolve_github_package, valid_github_segment, StoreGame,
+    };
 
     fn game() -> StoreGame {
         StoreGame {
@@ -803,6 +824,7 @@ mod tests {
             preview_url: None,
             source_url: None,
             installed_version: None,
+            built_in: false,
         }
     }
 
@@ -849,5 +871,13 @@ mod tests {
         assert_eq!(game.status(), "installed");
         game.installed_version = Some("1.0.0".into());
         assert_eq!(game.status(), "update available");
+    }
+
+    #[test]
+    fn bundled_flappy_is_available_as_an_installed_store_game() {
+        let game = built_in_game().unwrap();
+        assert!(game.built_in);
+        assert_eq!(game.id, "com.example.flappy-desktop");
+        assert_eq!(game.status(), "installed");
     }
 }

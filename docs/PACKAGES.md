@@ -28,7 +28,7 @@ An ID can only be installed once at a time; use `gwtorectl store update` to atom
 
 Browse and install published packages with `gwtorectl store list`, `search`, `show`, `preview`, `install`, and `update`. The default catalog is the curated `registry/catalog.json`; use `--catalog <URL-or-path>` to work with another catalog.
 
-Launch the native GTK Store with `cargo run --bin gwtore-store`. Set `GWTore_CATALOG_URL` to an HTTPS catalog URL or a local catalog file to use another registry. Install and update actions verify the catalog SHA-256 and package metadata before changing installed files; stop `gwtored` first.
+Launch the native GTK Store with `cargo run --bin gwtore-store`. The bundled Flappy Desktop game is listed alongside curated releases and is available without a download. Set `GWTore_CATALOG_URL` to an HTTPS catalog URL or a local catalog file to use another registry. Install and update actions verify the catalog SHA-256 and package metadata before changing installed files; stop `gwtored` first. **Use as wallpaper** switches to the selected installed or bundled game immediately, restarting `gwtored` with that game when needed.
 
 Creators can submit a public GitHub repository, release page, or direct `.gwp` release-asset URL:
 

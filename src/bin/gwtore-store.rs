@@ -380,7 +380,18 @@ fn build_window(app: &gtk::Application) {
             let details = details.clone();
             let status = status.clone();
             run_background(
-                move || store::catalog_games(&source),
+                move || {
+                    let mut games = store::catalog_games(&source)?;
+                    let built_in = store::built_in_game()?;
+                    if games.iter().any(|game| game.id == built_in.id) {
+                        return Err(format!(
+                            "catalog reuses reserved built-in ID {}",
+                            built_in.id
+                        ));
+                    }
+                    games.push(built_in);
+                    Ok(games)
+                },
                 move |result| {
                     match result {
                         Ok(entries) => {
@@ -389,20 +400,35 @@ fn build_window(app: &gtk::Application) {
                             if announce {
                                 status.set_text("");
                             }
-                            let selected = details.selected.borrow().as_ref().and_then(|current| {
-                                games
-                                    .borrow()
-                                    .iter()
-                                    .find(|game| game.id == current.id)
-                                    .cloned()
-                            });
-                            render_details(&details, selected);
                         }
                         Err(error) => {
+                            match store::built_in_game() {
+                                Ok(built_in) => *games.borrow_mut() = vec![built_in],
+                                Err(built_in_error) => {
+                                    *games.borrow_mut() = Vec::new();
+                                    status.set_text(&format!(
+                                        "Catalog failed: {error}; built-in wallpaper failed: {built_in_error}"
+                                    ));
+                                }
+                            }
                             *catalog_state.borrow_mut() = CatalogState::Failed(error.clone());
-                            status.set_text(&format!("Catalog could not load: {error}"));
+                            if !games.borrow().is_empty() {
+                                status.set_text(&format!(
+                                    "Catalog could not load: {error}. The built-in wallpaper is still available."
+                                ));
+                            } else {
+                                status.set_text(&format!("Catalog could not load: {error}"));
+                            }
                         }
                     }
+                    let selected = details.selected.borrow().as_ref().and_then(|current| {
+                        games
+                            .borrow()
+                            .iter()
+                            .find(|game| game.id == current.id)
+                            .cloned()
+                    });
+                    render_details(&details, selected);
                     render_catalog(
                         &browse,
                         &games.borrow(),
@@ -957,7 +983,6 @@ fn wire_detail_actions(
     {
         let selected = Rc::clone(&details.selected);
         let status = status.clone();
-        let reload = Rc::clone(reload);
         let weak = weak_button(&details.use_wallpaper);
         details.use_wallpaper.connect_clicked(move |_| {
             let Some(game) = selected.borrow().clone() else {
@@ -965,17 +990,16 @@ fn wire_detail_actions(
             };
             let name = game.name.clone();
             let id = game.id.clone();
+            let built_in = game.built_in;
             set_busy(&weak, true);
-            status.set_text(&format!("Selecting {name}..."));
-            let reload = Rc::clone(&reload);
+            status.set_text(&format!("Switching wallpaper to {name}..."));
             run_background(
                 move || {
-                    gwtore::daemon::ensure_stopped()?;
-                    let manifest = gwtore::archive::activate_installed(&id)?;
-                    Ok(format!(
-                        "Selected {} {}; it will run the next time gwtored starts.",
-                        manifest.name, manifest.version
-                    ))
+                    if built_in {
+                        gwtore::daemon::apply_builtin_wallpaper()
+                    } else {
+                        gwtore::daemon::apply_installed_wallpaper(&id)
+                    }
                 },
                 {
                     let status = status.clone();
@@ -983,9 +1007,9 @@ fn wire_detail_actions(
                     move |result| {
                         set_busy(&weak, false);
                         let succeeded = result.is_ok();
-                        set_operation_status(&status, "Selection failed", result);
+                        set_operation_status(&status, "Could not switch wallpaper", result);
                         if succeeded {
-                            reload(false);
+                            status.set_text(&format!("{name} is now running as your wallpaper."));
                         }
                     }
                 },
@@ -1016,7 +1040,10 @@ fn render_catalog(
         .cloned()
         .collect();
     *visible_games.borrow_mut() = matching.clone();
-    browse.count.set_text(&format!("{} published", games.len()));
+    let published_count = games.iter().filter(|game| !game.built_in).count();
+    browse.count.set_text(&format!(
+        "{published_count} published · built-in game available"
+    ));
     browse.heading.set_text(match filter {
         CatalogFilter::All => "Browse releases",
         CatalogFilter::Installed => "Installed games",
@@ -1067,7 +1094,7 @@ fn render_catalog(
         browse.list.add(&game_row(game));
     }
     browse.list.show_all();
-    let has_rows = !matching.is_empty() && matches!(state, CatalogState::Ready);
+    let has_rows = !matching.is_empty() && !matches!(state, CatalogState::Loading);
     browse
         .root
         .set_child_packing(&browse.index_frame, has_rows, true, 0, gtk::PackType::Start);
@@ -1101,7 +1128,11 @@ fn render_details(details: &DetailWidgets, selected: Option<store::StoreGame>) {
     };
     details.tags.set_text(&tags);
     details.version.set_text(&game.version);
-    details.checksum.set_text(&game.sha256);
+    details.checksum.set_text(if game.built_in {
+        "Bundled with Gwtore"
+    } else {
+        &game.sha256
+    });
     details.state.set_text(game.status());
 
     for class in ["available", "installed", "update"] {
